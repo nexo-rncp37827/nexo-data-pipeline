@@ -1,4 +1,5 @@
 import httpx
+import pandas as pd
 
 from referentiel.extraction import http
 
@@ -32,6 +33,19 @@ def test_erreur_reseau_rejouee_puis_abandon():
             None,
         )
     assert len(appels) == 3
+
+
+def test_reponse_200_non_json():
+    appels = []
+
+    def g(req):
+        appels.append(req)
+        return httpx.Response(200, text="<html>maintenance</html>")
+
+    with client(g) as c:
+        assert http.get_json(c, "https://exemple.test/x", {}) == ("erreur_json", None)
+    assert len(appels) == 1
+    assert http.en_erreur(pd.Series(["erreur_json"])).all()
 
 
 def test_cadence(monkeypatch):
