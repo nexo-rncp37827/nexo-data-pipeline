@@ -24,11 +24,13 @@ def client_http(transport: httpx.BaseTransport | None = None) -> httpx.Client:
 def get_json(
     client: httpx.Client, url: str, params: dict, tentatives: int = 3, attente: float = 1.0
 ) -> tuple[str, dict | None]:
-    """Renvoie (statut, corps JSON). Statuts : ok, erreur_http_<code>, timeout, erreur_reseau.
+    """Renvoie (statut, corps JSON). Statuts : ok, erreur_http_<code>, erreur_json, timeout,
+    erreur_reseau.
 
     Les erreurs 429 et 5xx sont rejouées (attente doublée à chaque fois, ou `Retry-After`) ;
-    les autres erreurs ne le sont pas. Aucune exception ne remonte : l'appelant enregistre le
-    statut sur la ligne concernée.
+    les autres erreurs ne le sont pas. Une réponse 200 dont le corps n'est pas du JSON valide
+    donne `erreur_json`, sans nouvelle tentative. Les erreurs réseau, HTTP et JSON ne remontent
+    pas : l'appelant enregistre le statut sur la ligne concernée.
     """
     statut = "erreur_reseau"
     for essai in range(1, tentatives + 1):
@@ -40,7 +42,11 @@ def get_json(
             statut = "erreur_reseau"
         else:
             if reponse.status_code == 200:
-                return "ok", reponse.json()
+                try:
+                    return "ok", reponse.json()
+                except ValueError:  # corps vide, page HTML, JSON tronqué
+                    journal.warning("%s : réponse 200 qui n'est pas du JSON valide", url)
+                    return "erreur_json", None
             statut = f"erreur_http_{reponse.status_code}"
             if reponse.status_code not in STATUTS_A_REJOUER:
                 return statut, None
